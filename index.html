@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>古墳時代シューティングゲーム</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            touch-action: manipulation;
+        }
+
+        .game-container {
+            background-image: url('https://placehold.co/800x600/2c3e50/ecf0f1?text=Kofun+Period');
+            background-size: cover;
+            background-position: center;
+            overflow: hidden;
+            user-select: none;
+            cursor: crosshair;
+        }
+
+        .word {
+            position: absolute;
+            color: white;
+            font-size: 1.75rem;
+            font-weight: bold;
+            padding: 8px 16px;
+            background-color: rgba(0, 0, 0, 0.7);
+            border-radius: 12px;
+            /* 枠線を白で統一 */
+            border: 2px solid white;
+            text-shadow: 2px 2px 4px #000000;
+            transition: transform 0.1s ease-out, opacity 0.2s ease-out;
+            cursor: pointer;
+        }
+
+        .word:hover {
+            transform: scale(1.1);
+            border-color: #f1c40f;
+            /* ホバー時に色を変えて分かりやすく */
+        }
+
+        .feedback {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0);
+            font-size: 4rem;
+            font-weight: bold;
+            opacity: 0;
+            transition: all 0.5s ease;
+            pointer-events: none;
+        }
+
+        .feedback.show {
+            transform: translate(-50%, -50%) scale(1);
+            opacity: 1;
+        }
+    </style>
+</head>
+
+<body class="bg-slate-900 flex items-center justify-center h-screen">
+
+    <div class="w-full max-w-4xl mx-auto p-4">
+        <div id="game-wrapper" class="bg-slate-800 rounded-2xl shadow-2xl p-6 text-white text-center">
+            <h1 class="text-4xl font-bold mb-2 text-cyan-300">古墳時代シューティング</h1>
+            <p class="text-slate-400 mb-6">古墳時代の言葉をクリックして撃ち落とせ！<br>ただし、弥生・飛鳥時代の言葉を撃つと減点だぞ。</p>
+
+            <!-- Game UI -->
+            <div id="game-ui" class="flex justify-between items-center mb-4 text-2xl">
+                <div>スコア: <span id="score" class="font-bold text-yellow-300">0</span></div>
+                <div>残り時間: <span id="timer" class="font-bold text-green-300">60</span></div>
+            </div>
+
+            <!-- Game Container -->
+            <div id="game-container"
+                class="game-container relative w-full h-96 md:h-[500px] bg-slate-700 rounded-lg border-4 border-slate-600 mb-4">
+                <div id="feedback-plus" class="feedback text-green-400">+10</div>
+                <div id="feedback-minus" class="feedback text-red-400">-5</div>
+            </div>
+
+            <!-- Controls -->
+            <div id="controls">
+                <button id="start-button"
+                    class="w-full bg-cyan-500 hover:bg-cyan-600 text-white font-bold py-3 px-4 rounded-lg text-2xl transition-transform transform hover:scale-105">
+                    ゲームスタート
+                </button>
+            </div>
+
+            <!-- Game Over Modal -->
+            <div id="game-over-modal"
+                class="hidden fixed inset-0 bg-black bg-opacity-80 flex flex-col justify-center items-center z-10 p-4">
+                <div class="bg-slate-800 p-8 rounded-2xl shadow-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+                    <h2 class="text-5xl font-bold text-red-500 mb-4">ゲームオーバー</h2>
+                    <p class="text-3xl mb-2">最終スコア</p>
+                    <p id="final-score" class="text-6xl font-bold text-yellow-300 mb-6">0</p>
+
+                    <!-- 解説セクション -->
+                    <div id="explanation-section" class="hidden text-left mt-6 border-t-2 border-slate-600 pt-6">
+                        <h3 class="text-2xl font-bold text-amber-300 mb-4">間違えた言葉の解説</h3>
+                        <div id="explanation-content" class="space-y-4"></div>
+                    </div>
+
+                    <button id="restart-button"
+                        class="mt-8 bg-cyan-500 hover:bg-cyan-600 text-white font-bold py-3 px-6 rounded-lg text-2xl transition-transform transform hover:scale-105">
+                        もう一度プレイ
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // DOM Elements
+        const gameContainer = document.getElementById('game-container');
+        const scoreDisplay = document.getElementById('score');
+        const timerDisplay = document.getElementById('timer');
+        const startButton = document.getElementById('start-button');
+        const gameOverModal = document.getElementById('game-over-modal');
+        const finalScoreDisplay = document.getElementById('final-score');
+        const restartButton = document.getElementById('restart-button');
+        const feedbackPlus = document.getElementById('feedback-plus');
+        const feedbackMinus = document.getElementById('feedback-minus');
+        const explanationSection = document.getElementById('explanation-section');
+        const explanationContent = document.getElementById('explanation-content');
+
+        // Word Data
+        const words = {
+            kofun: ['前方後円墳', '埴輪', '渡来人', '大王', '古墳', '仁徳天皇陵', '須恵器', '豪族', '大和政権', '氏姓制度'],
+            yayoi: ['弥生土器', '邪馬台国', '卑弥呼', '稲作', '高床倉庫', '環濠集落', '銅鐸', '吉野ヶ里遺跡', '漢委奴国王'],
+            asuka: ['聖徳太子', '冠位十二階', '憲法十七条', '飛鳥文化', '遣隋使', '大化の改新', '仏教', '蘇我氏', '物部氏', '法隆寺']
+        };
+
+        const explanations = {
+            '弥生土器': '薄手で硬いのが特徴の、弥生時代を代表する土器です。',
+            '邪馬台国': '女王卑弥呼が治めたとされる、弥生時代の国です。',
+            '卑弥呼': '邪馬台国を治めた女王で、中国の歴史書にも登場します。',
+            '稲作': '弥生時代に本格的に広まった、米を作る農業です。',
+            '高床倉庫': '湿気やネズミからお米を守るために作られた、床の高い倉庫です。',
+            '環濠集落': '敵の侵入を防ぐため、周りに堀をめぐらせた集落です。',
+            '銅鐸': '祭祀で使われたとされる、釣鐘型の青銅器です。',
+            '吉野ヶ里遺跡': '佐賀県にある、弥生時代の大規模な環濠集落の遺跡です。',
+            '漢委奴国王': '中国の皇帝が日本の王に与えたとされる金印に刻まれた文字です。',
+            '聖徳太子': '飛鳥時代に推古天皇の摂政として政治を行った人物です。',
+            '冠位十二階': '家柄にとらわれず、才能のある人を役人にするための制度です。',
+            '憲法十七条': '役人たちの心構えを示した、日本で最初の法律と言われています。',
+            '飛鳥文化': '日本で最初の仏教文化で、法隆寺などが代表的です。',
+            '遣隋使': '進んだ文化や制度を学ぶため、中国（隋）に派遣された使節です。',
+            '大化の改新': '中大兄皇子と中臣鎌足が蘇我氏を倒して始めた政治改革です。',
+            '仏教': '飛鳥時代に百済から伝わり、国づくりの中心となった宗教です。',
+            '蘇我氏': '飛鳥時代に大きな力を持っていた豪族です。',
+            '物部氏': '仏教の受け入れを巡って蘇我氏と対立した豪族です。',
+            '法隆寺': '聖徳太子が建てたとされる、世界最古の木造建築があるお寺です。'
+        };
+
+        // Game State
+        let score = 0;
+        let timeLeft = 60;
+        let gameInterval;
+        let wordFallInterval;
+        let activeWords = [];
+        let mistakes = new Set(); // 間違えた単語を記録 (Setで重複を防ぐ)
+        let isGameRunning = false;
+
+        function startGame() {
+            score = 0;
+            timeLeft = 60;
+            activeWords = [];
+            mistakes.clear(); // 間違いリストをリセット
+            gameContainer.innerHTML = '';
+            gameContainer.appendChild(feedbackPlus);
+            gameContainer.appendChild(feedbackMinus);
+
+            scoreDisplay.textContent = score;
+            timerDisplay.textContent = timeLeft;
+
+            startButton.classList.add('hidden');
+            gameOverModal.classList.add('hidden');
+            explanationSection.classList.add('hidden'); // 解説を隠す
+            explanationContent.innerHTML = ''; // 解説内容をクリア
+
+            isGameRunning = true;
+
+            gameInterval = setInterval(updateTimer, 1000);
+            wordFallInterval = setInterval(createWord, 1200);
+            requestAnimationFrame(moveWords);
+        }
+
+        // FIX: Added the missing updateTimer function
+        function updateTimer() {
+            timeLeft--;
+            timerDisplay.textContent = timeLeft;
+            if (timeLeft <= 0) {
+                endGame();
+            }
+        }
+
+        function endGame() {
+            isGameRunning = false;
+            clearInterval(gameInterval);
+            clearInterval(wordFallInterval);
+
+            activeWords.forEach(wordObj => wordObj.element.remove());
+            activeWords = [];
+
+            finalScoreDisplay.textContent = score;
+
+            // 解説を生成
+            if (mistakes.size > 0) {
+                let explanationHTML = '';
+                mistakes.forEach(word => {
+                    const period = words.yayoi.includes(word) ? '弥生時代' : '飛鳥時代';
+                    explanationHTML += `
+                        <div class="bg-slate-700 p-3 rounded-lg">
+                            <p class="font-bold text-lg text-red-400">${word} <span class="text-sm text-slate-300">(${period})</span></p>
+                            <p class="text-slate-300">${explanations[word] || '解説が見つかりませんでした。'}</p>
+                        </div>
+                    `;
+                });
+                explanationContent.innerHTML = explanationHTML;
+                explanationSection.classList.remove('hidden');
+            }
+
+            gameOverModal.classList.remove('hidden');
+        }
+
+        function createWord() {
+            if (!isGameRunning) return;
+
+            const randomType = Math.random();
+            let type, wordList;
+            if (randomType < 0.5) {
+                type = 'kofun';
+                wordList = words.kofun;
+            } else if (randomType < 0.75) {
+                type = 'yayoi';
+                wordList = words.yayoi;
+            } else {
+                type = 'asuka';
+                wordList = words.asuka;
+            }
+
+            const text = wordList[Math.floor(Math.random() * wordList.length)];
+            const wordElement = document.createElement('div');
+            wordElement.textContent = text;
+            wordElement.className = `word`; // 時代ごとのクラスを削除
+
+            const gameRect = gameContainer.getBoundingClientRect();
+            document.body.appendChild(wordElement);
+            const wordWidth = wordElement.offsetWidth;
+            document.body.removeChild(wordElement);
+
+            const maxLeft = gameRect.width - wordWidth - 10;
+            wordElement.style.left = `${Math.max(5, Math.random() * maxLeft)}px`;
+            wordElement.style.top = '-50px';
+
+            const wordObj = {
+                element: wordElement,
+                text: text,
+                type: type,
+                y: -50,
+                speed: 1 + Math.random() * 1.5
+            };
+
+            wordElement.addEventListener('click', () => handleShot(wordObj));
+
+            gameContainer.appendChild(wordElement);
+            activeWords.push(wordObj);
+        }
+
+        function moveWords() {
+            if (!isGameRunning) return;
+            const gameRect = gameContainer.getBoundingClientRect();
+            activeWords = activeWords.filter(wordObj => {
+                wordObj.y += wordObj.speed;
+                wordObj.element.style.top = `${wordObj.y}px`;
+                if (wordObj.y > gameRect.height) {
+                    wordObj.element.remove();
+                    return false;
+                }
+                return true;
+            });
+            requestAnimationFrame(moveWords);
+        }
+
+        function handleShot(shotWordObj) {
+            if (!isGameRunning) return;
+            const wordIndex = activeWords.indexOf(shotWordObj);
+            if (wordIndex === -1) return;
+
+            if (shotWordObj.type === 'kofun') {
+                score += 10;
+                showFeedback(feedbackPlus);
+            } else {
+                score -= 5;
+                mistakes.add(shotWordObj.text); // 間違いリストに追加
+                showFeedback(feedbackMinus);
+            }
+            scoreDisplay.textContent = score;
+
+            shotWordObj.element.style.transform = 'scale(1.5)';
+            shotWordObj.element.style.opacity = '0';
+
+            setTimeout(() => {
+                shotWordObj.element.remove();
+            }, 200);
+
+            activeWords.splice(wordIndex, 1);
+        }
+
+        function showFeedback(element) {
+            element.classList.add('show');
+            setTimeout(() => {
+                element.classList.remove('show');
+            }, 500);
+        }
+
+        // Event Listeners
+        startButton.addEventListener('click', startGame);
+        restartButton.addEventListener('click', startGame);
+
+    </script>
+</body>
+
+</html>
